@@ -1,0 +1,13 @@
+# Render "Blueprint" — hiermee kan Render deze hele app in één keer instellen.
+# Zie README.md voor de stappen (Render leest dit bestand automatisch als je
+# een nieuwe "Blueprint" aanmaakt vanuit deze map/repository).
+services:
+  - type: web
+    name: salon-noir-backend
+    env: python
+    plan: free
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "gunicorn -w 1 -b 0.0.0.0:$PORT main:app"
+    envVars:
+      - key: DATABASE_URL
+        sync: false   # hier plak jij zelf de Supabase-connectiestring in (zie README)

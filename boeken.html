@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Salon Noir — Plan je afspraak (live)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@500;600;700&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = { theme: { extend: {
+    colors: { ink:'#171412', inkSoft:'#2a2420', cream:'#f7f2ea', gold:'#c8a27a', goldDark:'#a8794f' },
+    fontFamily: { serif:['"Playfair Display"','serif'], sans:['Inter','sans-serif'] },
+  }}}
+</script>
+<style>
+  body { font-family:'Inter',sans-serif; background:#f7f2ea; color:#171412; }
+  h1,h2,h3,.font-display { font-family:'Playfair Display',serif; }
+  .select-card { transition:.2s ease; cursor:pointer; }
+  .select-card.selected { border-color:#c8a27a; background:#171412; color:#f7f2ea; }
+  .select-card.selected .sub { color:#d9c2a4; }
+  .slot-pill.taken { opacity:.35; text-decoration:line-through; cursor:not-allowed; }
+  .slot-pill.chosen { background:#171412; color:#f7f2ea; border-color:#171412; }
+  .panel { animation: fadeIn .35s ease both; }
+  @keyframes fadeIn { from{opacity:0; transform:translateX(12px);} to{opacity:1; transform:translateX(0);} }
+  .live-dot { animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+</style>
+</head>
+<body class="min-h-screen">
+<header class="bg-ink text-cream py-6">
+  <div class="max-w-3xl mx-auto px-6 flex items-center justify-between">
+    <p class="font-display text-xl">Salon <span class="text-gold">Noir</span></p>
+    <span class="text-xs flex items-center gap-2 text-cream/60"><span class="w-2 h-2 rounded-full bg-green-400 live-dot"></span> live agenda — gedeeld met de balie</span>
+  </div>
+</header>
+
+<main class="max-w-3xl mx-auto px-6 py-14">
+  <h1 class="font-display text-3xl md:text-4xl mb-2">Plan je afspraak</h1>
+  <p class="text-inkSoft/60 mb-10">Deze pagina praat met dezelfde agenda als de balie in de salon — een tijdslot dat daar wordt volgeboekt, verdwijnt hier automatisch.</p>
+
+  <div class="mb-10">
+    <div class="flex items-center justify-between max-w-lg" id="step-indicator"></div>
+    <div class="h-1 bg-ink/10 rounded-full mt-4 max-w-lg overflow-hidden">
+      <div id="progress-bar" class="h-full bg-gold transition-all duration-500" style="width:0%"></div>
+    </div>
+  </div>
+
+  <div class="bg-white border border-ink/10 rounded-2xl p-6 sm:p-10 shadow-sm min-h-[420px]">
+    <div id="content"></div>
+  </div>
+</main>
+
+<script>
+const API = '';
+const state = { step:1, service:null, stylist:null, date:null, time:null, calMonth:new Date().getMonth(), calYear:new Date().getFullYear(),
+  services:[], stylists:[], pollTimer:null };
+const stepLabels = ['Dienst','Kapper','Datum & tijd','Gegevens'];
+const monthNames = ['januari','februari','maart','april','mei','juni','juli','augustus','september','oktober','november','december'];
+
+async function bootstrap(){
+  const [services, stylists] = await Promise.all([
+    fetch(API + '/api/services').then(r=>r.json()),
+    fetch(API + '/api/stylists').then(r=>r.json()),
+  ]);
+  state.services = services;
+  state.stylists = [...stylists, { id:'geen', name:'Geen voorkeur', role:'Eerste beschikbare kapper' }];
+  render();
+}
+
+function renderStepIndicator(){
+  const el = document.getElementById('step-indicator');
+  el.innerHTML = '';
+  stepLabels.forEach((label, idx) => {
+    const num = idx+1, active = num===state.step, done = num<state.step;
+    const dot = document.createElement('div');
+    dot.className = 'flex flex-col items-center gap-2 flex-1';
+    dot.innerHTML = `<div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-medium border
+      ${done?'bg-gold border-gold text-ink':active?'bg-cream border-gold text-ink':'bg-transparent border-ink/15 text-ink/40'}">${done?'✓':num}</div>
+      <span class="text-[11px] uppercase tracking-wide ${active?'text-goldDark':'text-ink/40'}">${label}</span>`;
+    el.appendChild(dot);
+  });
+  document.getElementById('progress-bar').style.width = `${((state.step-1)/(stepLabels.length-1))*100}%`;
+}
+
+function stopPolling(){ if (state.pollTimer) { clearInterval(state.pollTimer); state.pollTimer = null; } }
+
+function renderStep1(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<div class="panel">
+    <h3 class="font-display text-2xl mb-1">Kies je dienst</h3>
+    <p class="text-inkSoft/60 text-sm mb-6">Selecteer de behandeling waarvoor je wilt boeken.</p>
+    <div class="grid sm:grid-cols-2 gap-4" id="cards"></div>
+    <div class="flex justify-end mt-8"><button id="next" class="rounded-full bg-ink text-cream px-6 py-3 text-sm disabled:opacity-30" disabled>Volgende</button></div>
+  </div>`;
+  const wrap = document.getElementById('cards');
+  state.services.forEach(s => {
+    const card = document.createElement('div');
+    card.className = `select-card rounded-xl border-2 border-ink/10 p-4 ${state.service?.id===s.id?'selected':''}`;
+    card.innerHTML = `<div class="flex justify-between"><p class="font-medium">${s.name}</p><p class="font-display text-goldDark">€${s.price}</p></div>
+      <p class="sub text-xs text-inkSoft/60 mt-1">${s.duration} min</p>`;
+    card.onclick = () => { state.service = s; state.time = null; renderStep1(); };
+    wrap.appendChild(card);
+  });
+  document.getElementById('next').disabled = !state.service;
+  document.getElementById('next').onclick = () => { state.step=2; render(); };
+}
+
+function renderStep2(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<div class="panel">
+    <h3 class="font-display text-2xl mb-1">Kies je kapper</h3>
+    <p class="text-inkSoft/60 text-sm mb-6">Heb je een voorkeur, of maakt het niet uit?</p>
+    <div class="grid sm:grid-cols-2 gap-4" id="cards"></div>
+    <div class="flex justify-between mt-8">
+      <button id="back" class="rounded-full border border-ink/20 px-6 py-3 text-sm">Terug</button>
+      <button id="next" class="rounded-full bg-ink text-cream px-6 py-3 text-sm disabled:opacity-30" disabled>Volgende</button>
+    </div></div>`;
+  const wrap = document.getElementById('cards');
+  state.stylists.forEach(s => {
+    const card = document.createElement('div');
+    card.className = `select-card rounded-xl border-2 border-ink/10 p-4 ${state.stylist?.id===s.id?'selected':''}`;
+    card.innerHTML = `<p class="font-medium text-sm">${s.name}</p><p class="sub text-xs text-inkSoft/60">${s.role}</p>`;
+    card.onclick = () => { state.stylist = s; renderStep2(); };
+    wrap.appendChild(card);
+  });
+  document.getElementById('next').disabled = !state.stylist;
+  document.getElementById('back').onclick = () => { state.step=1; render(); };
+  document.getElementById('next').onclick = () => { state.step=3; render(); };
+}
+
+function fmtKey(y,m,d){ return `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`; }
+
+function renderStep3(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<div class="panel">
+    <h3 class="font-display text-2xl mb-1">Kies datum &amp; tijd</h3>
+    <p class="text-inkSoft/60 text-sm mb-6">Live beschikbaarheid voor <b>${state.service.name}</b> bij <b>${state.stylist.name}</b>.</p>
+    <div class="grid md:grid-cols-2 gap-8">
+      <div>
+        <div class="flex items-center justify-between mb-4">
+          <button id="prev" class="w-8 h-8 rounded-full border border-ink/15">‹</button>
+          <p id="cal-label" class="text-sm font-medium"></p>
+          <button id="nextm" class="w-8 h-8 rounded-full border border-ink/15">›</button>
+        </div>
+        <div class="grid grid-cols-7 gap-1 text-center text-[11px] text-inkSoft/50 mb-2"><span>Ma</span><span>Di</span><span>Wo</span><span>Do</span><span>Vr</span><span>Za</span><span>Zo</span></div>
+        <div class="grid grid-cols-7 gap-1" id="cal-grid"></div>
+      </div>
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <p class="text-sm font-medium">Beschikbare tijden</p>
+          <span class="text-[11px] text-inkSoft/40" id="refresh-label"></span>
+        </div>
+        <div id="slots" class="grid grid-cols-3 gap-2"></div>
+      </div>
+    </div>
+    <div class="flex justify-between mt-8">
+      <button id="back" class="rounded-full border border-ink/20 px-6 py-3 text-sm">Terug</button>
+      <button id="next" class="rounded-full bg-ink text-cream px-6 py-3 text-sm disabled:opacity-30" disabled>Volgende</button>
+    </div></div>`;
+  renderCalendar();
+  document.getElementById('prev').onclick = () => shiftMonth(-1);
+  document.getElementById('nextm').onclick = () => shiftMonth(1);
+  document.getElementById('back').onclick = () => { stopPolling(); state.step=2; render(); };
+  document.getElementById('next').disabled = !state.time;
+  document.getElementById('next').onclick = () => { stopPolling(); state.step=4; render(); };
+}
+
+function shiftMonth(d){
+  let m=state.calMonth+d, y=state.calYear;
+  if (m<0){m=11;y--;} if(m>11){m=0;y++;}
+  state.calMonth=m; state.calYear=y; renderCalendar();
+}
+
+function renderCalendar(){
+  const grid = document.getElementById('cal-grid');
+  const label = document.getElementById('cal-label');
+  grid.innerHTML=''; label.textContent = `${monthNames[state.calMonth]} ${state.calYear}`;
+  const y=state.calYear, m=state.calMonth;
+  const first = new Date(y,m,1);
+  let offset = first.getDay()-1; if(offset<0) offset=6;
+  const days = new Date(y,m+1,0).getDate();
+  const today = new Date(); today.setHours(0,0,0,0);
+  for(let i=0;i<offset;i++) grid.appendChild(document.createElement('div'));
+  for(let d=1; d<=days; d++){
+    const dateObj = new Date(y,m,d);
+    const dow = dateObj.getDay();
+    const past = dateObj<today;
+    const closed = dow===0 || dow===1;
+    const key = fmtKey(y,m,d);
+    const btn = document.createElement('button');
+    btn.textContent = d;
+    const disabled = past||closed;
+    btn.disabled = disabled;
+    btn.className = `text-sm rounded-lg py-2 ${disabled?'text-ink/20 cursor-not-allowed':state.date===key?'bg-ink text-cream':'hover:bg-gold/20'}`;
+    if(!disabled) btn.onclick = () => { state.date=key; state.time=null; renderCalendar(); loadSlots(true); };
+    grid.appendChild(btn);
+  }
+}
+
+async function loadSlots(startPolling){
+  stopPolling();
+  const wrap = document.getElementById('slots');
+  if(!state.date){ wrap.innerHTML = `<p class="text-sm text-inkSoft/50 col-span-3">Kies eerst een datum.</p>`; return; }
+  await fetchAndRenderSlots();
+  if (startPolling) {
+    state.pollTimer = setInterval(fetchAndRenderSlots, 4000);
+  }
+}
+
+async function fetchAndRenderSlots(){
+  const wrap = document.getElementById('slots');
+  const refreshLabel = document.getElementById('refresh-label');
+  if (!wrap) { stopPolling(); return; }
+  const params = new URLSearchParams({ service_id: state.service.id, date: state.date, stylist_id: state.stylist.id });
+  const res = await fetch(`${API}/api/availability?${params}`);
+  const data = await res.json();
+  if (refreshLabel) refreshLabel.textContent = 'live geüpdatet ' + new Date().toLocaleTimeString('nl-NL');
+  wrap.innerHTML = '';
+  data.slots.forEach(s => {
+    const btn = document.createElement('button');
+    btn.textContent = s.time;
+    btn.disabled = !s.available;
+    btn.className = `slot-pill text-sm rounded-full border border-ink/15 py-2 ${!s.available?'taken':''} ${state.time===s.time?'chosen':''}`;
+    if (s.available) btn.onclick = () => {
+      state.time = s.time;
+      fetchAndRenderSlots();
+      document.getElementById('next').disabled = false;
+    };
+    else if (state.time === s.time) {
+      // gekozen slot is inmiddels door iemand anders (balie) bezet
+      state.time = null;
+      document.getElementById('next').disabled = true;
+    }
+    wrap.appendChild(btn);
+  });
+}
+
+function renderStep4(){
+  const c = document.getElementById('content');
+  c.innerHTML = `<div class="panel">
+    <h3 class="font-display text-2xl mb-1">Jouw gegevens</h3>
+    <p class="text-inkSoft/60 text-sm mb-6">Bijna klaar!</p>
+    <form id="form" class="space-y-4" novalidate>
+      <div><label class="text-sm font-medium block mb-1.5">Naam *</label>
+        <input id="name" class="w-full rounded-lg border border-ink/15 px-4 py-2.5 text-sm" placeholder="Voor- en achternaam">
+        <p class="text-xs text-red-500 mt-1 hidden" id="err-name">Vul je naam in.</p></div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <div><label class="text-sm font-medium block mb-1.5">Telefoonnummer *</label>
+          <input id="phone" class="w-full rounded-lg border border-ink/15 px-4 py-2.5 text-sm" placeholder="06 12345678">
+          <p class="text-xs text-red-500 mt-1 hidden" id="err-phone">Vul een geldig telefoonnummer in.</p></div>
+        <div><label class="text-sm font-medium block mb-1.5">E-mailadres *</label>
+          <input id="email" class="w-full rounded-lg border border-ink/15 px-4 py-2.5 text-sm" placeholder="naam@voorbeeld.nl">
+          <p class="text-xs text-red-500 mt-1 hidden" id="err-email">Vul een geldig e-mailadres in.</p></div>
+      </div>
+      <div><label class="text-sm font-medium block mb-1.5">Opmerking / allergieën (optioneel)</label>
+        <textarea id="note" rows="3" class="w-full rounded-lg border border-ink/15 px-4 py-2.5 text-sm" placeholder="Bijv. eerste keer, allergieën..."></textarea></div>
+      <p class="text-xs text-red-500 hidden" id="err-conflict"></p>
+      <div class="flex justify-between mt-8 pt-2">
+        <button type="button" id="back" class="rounded-full border border-ink/20 px-6 py-3 text-sm">Terug</button>
+        <button type="submit" class="rounded-full bg-gold hover:bg-goldDark text-ink px-6 py-3 text-sm font-medium">Afspraak bevestigen</button>
+      </div>
+    </form></div>`;
+  document.getElementById('back').onclick = () => { state.step=3; render(); };
+  document.getElementById('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('name').value.trim();
+    const phone = document.getElementById('phone').value.trim();
+    const email = document.getElementById('email').value.trim();
+    const note = document.getElementById('note').value.trim();
+    let valid = true;
+    document.getElementById('err-name').classList.toggle('hidden', name.length>1); if(name.length<=1) valid=false;
+    const phoneOk = /^[\d\s+()-]{8,}$/.test(phone);
+    document.getElementById('err-phone').classList.toggle('hidden', phoneOk); if(!phoneOk) valid=false;
+    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+    document.getElementById('err-email').classList.toggle('hidden', emailOk); if(!emailOk) valid=false;
+    if(!valid) return;
+
+    const payload = { service_id: state.service.id, stylist_id: state.stylist.id, date: state.date, time: state.time,
+      name, phone, email, note, source: 'online' };
+    const res = await fetch(`${API}/api/appointments`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    if (res.status === 409) {
+      const err = await res.json();
+      const box = document.getElementById('err-conflict');
+      box.textContent = err.error + ' Kies een ander tijdslot.';
+      box.classList.remove('hidden');
+      return;
+    }
+    const data = await res.json();
+    state.result = data;
+    renderConfirmation();
+  });
+}
+
+function renderConfirmation(){
+  const r = state.result;
+  document.getElementById('content').innerHTML = `<div class="panel text-center py-4">
+    <div class="w-16 h-16 rounded-full bg-gold/20 border-2 border-gold flex items-center justify-center mx-auto mb-6">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#a8794f" stroke-width="3"><path d="M20 6 9 17l-5-5"/></svg>
+    </div>
+    <h3 class="font-display text-2xl mb-2">Je afspraak is aangevraagd!</h3>
+    <p class="text-inkSoft/60 text-sm mb-8">Dit tijdslot is nu direct geblokkeerd in de agenda — ook voor de balie.</p>
+    <div class="bg-cream border border-ink/10 rounded-xl p-6 text-left max-w-sm mx-auto space-y-3">
+      <div class="flex justify-between text-sm"><span class="text-inkSoft/60">Dienst</span><span class="font-medium">${r.service.name}</span></div>
+      <div class="flex justify-between text-sm"><span class="text-inkSoft/60">Kapper</span><span class="font-medium">${r.stylist.name}</span></div>
+      <div class="flex justify-between text-sm"><span class="text-inkSoft/60">Datum</span><span class="font-medium">${r.date}</span></div>
+      <div class="flex justify-between text-sm"><span class="text-inkSoft/60">Tijd</span><span class="font-medium">${r.time}</span></div>
+    </div>
+    <button id="again" class="mt-8 rounded-full border border-ink/20 px-6 py-3 text-sm">Nieuwe afspraak plannen</button>
+  </div>`;
+  document.getElementById('again').onclick = () => {
+    Object.assign(state, { step:1, service:null, stylist:null, date:null, time:null, result:null });
+    render();
+  };
+}
+
+function render(){
+  renderStepIndicator();
+  if(state.step===1) renderStep1();
+  else if(state.step===2) renderStep2();
+  else if(state.step===3){ renderStep3(); loadSlots(true); }
+  else if(state.step===4) renderStep4();
+}
+
+bootstrap();
+</script>
+</body>
+</html>

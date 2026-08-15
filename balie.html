@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Salon Noir — Baliescherm</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+  tailwind.config = { theme: { extend: {
+    colors: { ink:'#171412', inkSoft:'#2a2420', cream:'#f7f2ea', gold:'#c8a27a', goldDark:'#a8794f' },
+    fontFamily: { serif:['"Playfair Display"','serif'], sans:['Inter','sans-serif'] },
+  }}}
+</script>
+<style>
+  body { font-family:'Inter',sans-serif; background:#f3ede2; color:#171412; }
+  h1,h2,h3,.font-display { font-family:'Playfair Display',serif; }
+  .tab-btn.active { background:#171412; color:#f7f2ea; }
+  .chip { transition:.2s; cursor:pointer; }
+  .chip.selected { background:#171412; color:#f7f2ea; border-color:#171412; }
+  .slot-pill.taken { opacity:.3; text-decoration:line-through; cursor:not-allowed; }
+  .slot-pill.chosen { background:#171412; color:#f7f2ea; border-color:#171412; }
+  ::-webkit-scrollbar { width:8px; } ::-webkit-scrollbar-thumb { background:#d8cdb8; border-radius:4px; }
+</style>
+</head>
+<body class="min-h-screen">
+
+<header class="bg-ink text-cream py-5 sticky top-0 z-20">
+  <div class="max-w-6xl mx-auto px-6 flex items-center justify-between">
+    <div>
+      <p class="font-display text-xl">Salon Noir <span class="text-gold">— balie</span></p>
+      <p class="text-xs text-cream/50">Interne agenda · zelfde database als de website</p>
+    </div>
+    <span class="text-xs flex items-center gap-2 text-cream/60"><span class="w-2 h-2 rounded-full bg-green-400 animate-pulse"></span> live</span>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-6 py-8 grid lg:grid-cols-5 gap-8">
+
+  <!-- LEFT: agenda -->
+  <section class="lg:col-span-3 space-y-6">
+    <div class="bg-white rounded-2xl border border-ink/10 p-5">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-display text-lg">Dagagenda</h2>
+        <input type="date" id="agenda-date" class="border border-ink/15 rounded-lg px-3 py-1.5 text-sm">
+      </div>
+      <div id="agenda-list" class="space-y-2 max-h-[520px] overflow-y-auto pr-1"></div>
+    </div>
+  </section>
+
+  <!-- RIGHT: new booking + client lookup -->
+  <section class="lg:col-span-2 space-y-6">
+
+    <div class="bg-white rounded-2xl border border-ink/10 p-5">
+      <div class="flex gap-2 mb-5">
+        <button class="tab-btn active flex-1 rounded-full px-4 py-2 text-sm border border-ink/15" data-tab="new">Nieuwe afspraak</button>
+        <button class="tab-btn flex-1 rounded-full px-4 py-2 text-sm border border-ink/15" data-tab="client">Klant opzoeken</button>
+      </div>
+
+      <!-- NEW BOOKING TAB -->
+      <div id="tab-new">
+        <p class="text-xs font-medium text-inkSoft/50 uppercase tracking-wide mb-2">1. Dienst</p>
+        <div id="nb-services" class="flex flex-wrap gap-2 mb-4"></div>
+
+        <p class="text-xs font-medium text-inkSoft/50 uppercase tracking-wide mb-2">2. Kapper</p>
+        <div id="nb-stylists" class="flex flex-wrap gap-2 mb-4"></div>
+
+        <p class="text-xs font-medium text-inkSoft/50 uppercase tracking-wide mb-2">3. Datum &amp; tijd</p>
+        <input type="date" id="nb-date" class="border border-ink/15 rounded-lg px-3 py-1.5 text-sm mb-3 w-full">
+        <div id="nb-slots" class="flex flex-wrap gap-2 mb-4"></div>
+
+        <p class="text-xs font-medium text-inkSoft/50 uppercase tracking-wide mb-2">4. Klantgegevens</p>
+        <input id="nb-name" placeholder="Naam" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full mb-2">
+        <div class="grid grid-cols-2 gap-2 mb-2">
+          <input id="nb-phone" placeholder="Telefoon" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full">
+          <input id="nb-email" placeholder="E-mail" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full">
+        </div>
+        <input id="nb-note" placeholder="Opmerking (optioneel)" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full mb-3">
+        <p id="nb-error" class="text-xs text-red-500 mb-2 hidden"></p>
+        <button id="nb-submit" class="w-full rounded-full bg-gold hover:bg-goldDark text-ink px-4 py-2.5 text-sm font-medium disabled:opacity-30" disabled>Afspraak inplannen</button>
+        <p id="nb-success" class="text-xs text-green-700 mt-2 hidden"></p>
+      </div>
+
+      <!-- CLIENT LOOKUP TAB -->
+      <div id="tab-client" class="hidden">
+        <input id="client-search" placeholder="Zoek op naam, telefoon of e-mail…" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full mb-3">
+        <div id="client-results" class="space-y-1 mb-4"></div>
+        <div id="client-detail"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const API = '';
+let services = [], stylists = [];
+let nb = { service:null, stylist:null, date:null, time:null };
+let currentClientId = null;
+
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+
+async function bootstrap(){
+  [services, stylists] = await Promise.all([
+    fetch(API+'/api/services').then(r=>r.json()),
+    fetch(API+'/api/stylists').then(r=>r.json()),
+  ]);
+  document.getElementById('agenda-date').value = todayStr();
+  document.getElementById('nb-date').value = todayStr();
+  renderNbServices(); renderNbStylists();
+  loadAgenda();
+  setInterval(loadAgenda, 4000);
+
+  document.getElementById('agenda-date').addEventListener('change', loadAgenda);
+  document.getElementById('nb-date').addEventListener('change', () => { nb.date = document.getElementById('nb-date').value; nb.time=null; loadNbSlots(); });
+  nb.date = document.getElementById('nb-date').value;
+
+  document.querySelectorAll('.tab-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-new').classList.toggle('hidden', btn.dataset.tab!=='new');
+      document.getElementById('tab-client').classList.toggle('hidden', btn.dataset.tab!=='client');
+    });
+  });
+
+  document.getElementById('client-search').addEventListener('input', debounce(searchClients, 300));
+  document.getElementById('nb-submit').addEventListener('click', submitNewBooking);
+}
+
+function debounce(fn, ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a), ms); }; }
+
+/* ---------------- Agenda ---------------- */
+async function loadAgenda(){
+  const date = document.getElementById('agenda-date').value;
+  const res = await fetch(`${API}/api/appointments?date=${date}`);
+  const rows = await res.json();
+  const list = document.getElementById('agenda-list');
+  list.innerHTML = '';
+  if (rows.length === 0) {
+    list.innerHTML = `<p class="text-sm text-inkSoft/40 py-6 text-center">Nog geen afspraken op deze dag.</p>`;
+    return;
+  }
+  rows.forEach(a => {
+    const el = document.createElement('div');
+    const cancelled = a.status === 'cancelled';
+    el.className = `border rounded-xl p-3 flex items-center justify-between gap-3 ${cancelled ? 'opacity-40 border-ink/5' : 'border-ink/10'}`;
+    el.innerHTML = `
+      <div class="min-w-0">
+        <div class="flex items-center gap-2">
+          <span class="font-medium text-sm">${a.time}</span>
+          <span class="text-sm">${a.client_name || '—'}</span>
+          <span class="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full ${a.source==='balie'?'bg-inkSoft text-cream':'bg-gold/20 text-goldDark'}">${a.source}</span>
+          ${cancelled ? '<span class="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded-full bg-red-100 text-red-500">geannuleerd</span>' : ''}
+        </div>
+        <p class="text-xs text-inkSoft/60 truncate">${a.service_name} · ${a.stylist_name}${a.client_allergies ? ' · ⚠ ' + a.client_allergies : ''}</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button data-client="${a.client_id}" class="view-client text-xs underline text-inkSoft/60 hover:text-ink">historie</button>
+        ${!cancelled ? `<button data-id="${a.id}" class="cancel-btn text-xs rounded-full border border-red-300 text-red-500 px-3 py-1 hover:bg-red-50">Annuleren</button>` : ''}
+      </div>`;
+    list.appendChild(el);
+  });
+  list.querySelectorAll('.cancel-btn').forEach(btn => btn.addEventListener('click', async () => {
+    const reason = prompt('Reden voor annuleren (optioneel), bv. "klant valt uit":') || '';
+    await fetch(`${API}/api/appointments/${btn.dataset.id}/cancel`, {
+      method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({reason})
+    });
+    loadAgenda();
+    if (nb.date === document.getElementById('agenda-date').value) loadNbSlots();
+  }));
+  list.querySelectorAll('.view-client').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelector('.tab-btn[data-tab="client"]').click();
+    openClient(btn.dataset.client);
+  }));
+}
+
+/* ---------------- Nieuwe afspraak ---------------- */
+function renderNbServices(){
+  const wrap = document.getElementById('nb-services'); wrap.innerHTML='';
+  services.forEach(s => {
+    const chip = document.createElement('button');
+    chip.className = `chip text-xs rounded-full border border-ink/15 px-3 py-1.5 ${nb.service?.id===s.id?'selected':''}`;
+    chip.textContent = `${s.name} · €${s.price}`;
+    chip.onclick = () => { nb.service = s; nb.time=null; renderNbServices(); loadNbSlots(); checkNbReady(); };
+    wrap.appendChild(chip);
+  });
+}
+function renderNbStylists(){
+  const wrap = document.getElementById('nb-stylists'); wrap.innerHTML='';
+  const options = [...stylists, {id:'geen', name:'Geen voorkeur'}];
+  options.forEach(s => {
+    const chip = document.createElement('button');
+    chip.className = `chip text-xs rounded-full border border-ink/15 px-3 py-1.5 ${nb.stylist?.id===s.id?'selected':''}`;
+    chip.textContent = s.name;
+    chip.onclick = () => { nb.stylist = s; nb.time=null; renderNbStylists(); loadNbSlots(); checkNbReady(); };
+    wrap.appendChild(chip);
+  });
+}
+async function loadNbSlots(){
+  const wrap = document.getElementById('nb-slots');
+  if (!nb.service || !nb.stylist || !nb.date) { wrap.innerHTML = `<p class="text-xs text-inkSoft/40">Kies eerst dienst, kapper en datum.</p>`; return; }
+  const params = new URLSearchParams({ service_id: nb.service.id, date: nb.date, stylist_id: nb.stylist.id });
+  const res = await fetch(`${API}/api/availability?${params}`);
+  const data = await res.json();
+  wrap.innerHTML = '';
+  if (data.slots.length === 0) { wrap.innerHTML = `<p class="text-xs text-inkSoft/40">Salon gesloten op deze dag.</p>`; return; }
+  data.slots.forEach(s => {
+    const btn = document.createElement('button');
+    btn.textContent = s.time;
+    btn.disabled = !s.available;
+    btn.className = `slot-pill text-xs rounded-full border border-ink/15 px-3 py-1.5 ${!s.available?'taken':''} ${nb.time===s.time?'chosen':''}`;
+    if (s.available) btn.onclick = () => { nb.time = s.time; loadNbSlots(); checkNbReady(); };
+    wrap.appendChild(btn);
+  });
+}
+function checkNbReady(){
+  document.getElementById('nb-submit').disabled = !(nb.service && nb.stylist && nb.date && nb.time);
+}
+async function submitNewBooking(){
+  const name = document.getElementById('nb-name').value.trim();
+  const phone = document.getElementById('nb-phone').value.trim();
+  const email = document.getElementById('nb-email').value.trim();
+  const note = document.getElementById('nb-note').value.trim();
+  const errEl = document.getElementById('nb-error');
+  if (!name || !phone) { errEl.textContent = 'Naam en telefoonnummer zijn verplicht.'; errEl.classList.remove('hidden'); return; }
+  errEl.classList.add('hidden');
+  const payload = { service_id: nb.service.id, stylist_id: nb.stylist.id, date: nb.date, time: nb.time, name, phone, email, note, source:'balie' };
+  const res = await fetch(`${API}/api/appointments`, { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+  if (res.status === 409) {
+    const err = await res.json();
+    errEl.textContent = err.error;
+    errEl.classList.remove('hidden');
+    loadNbSlots();
+    return;
+  }
+  const data = await res.json();
+  const successEl = document.getElementById('nb-success');
+  successEl.textContent = `Ingepland: ${name} bij ${data.stylist.name} op ${data.date} ${data.time}.`;
+  successEl.classList.remove('hidden');
+  document.getElementById('nb-name').value=''; document.getElementById('nb-phone').value='';
+  document.getElementById('nb-email').value=''; document.getElementById('nb-note').value='';
+  nb.time = null;
+  loadNbSlots(); checkNbReady(); loadAgenda();
+}
+
+/* ---------------- Klant opzoeken ---------------- */
+async function searchClients(){
+  const q = document.getElementById('client-search').value.trim();
+  const results = document.getElementById('client-results');
+  if (!q) { results.innerHTML=''; return; }
+  const res = await fetch(`${API}/api/clients/search?q=${encodeURIComponent(q)}`);
+  const rows = await res.json();
+  results.innerHTML = '';
+  rows.forEach(c => {
+    const btn = document.createElement('button');
+    btn.className = 'block w-full text-left text-sm px-3 py-2 rounded-lg hover:bg-cream border border-ink/10';
+    btn.innerHTML = `<span class="font-medium">${c.name}</span> <span class="text-inkSoft/50">· ${c.phone || ''} ${c.email || ''}</span>`;
+    btn.onclick = () => openClient(c.id);
+    results.appendChild(btn);
+  });
+}
+
+async function openClient(id){
+  currentClientId = id;
+  const res = await fetch(`${API}/api/clients/${id}`);
+  const data = await res.json();
+  const detail = document.getElementById('client-detail');
+  detail.innerHTML = `
+    <div class="border-t border-ink/10 pt-4 mt-2">
+      <h3 class="font-display text-lg">${data.client.name}</h3>
+      <p class="text-xs text-inkSoft/50 mb-3">${data.client.phone || ''} ${data.client.email ? '· ' + data.client.email : ''}</p>
+
+      <label class="text-xs font-medium text-inkSoft/50 uppercase tracking-wide">Allergieën / aandachtspunten</label>
+      <textarea id="cd-allergies" rows="2" class="w-full border border-ink/15 rounded-lg px-3 py-2 text-sm mt-1 mb-2">${data.client.allergies || ''}</textarea>
+      <button id="cd-save-allergies" class="text-xs rounded-full border border-ink/20 px-3 py-1.5 mb-5 hover:bg-ink/5">Opslaan</button>
+
+      <p class="text-xs font-medium text-inkSoft/50 uppercase tracking-wide mb-2">Behandelgeschiedenis</p>
+      <div class="space-y-2 max-h-48 overflow-y-auto mb-4" id="cd-history"></div>
+
+      <p class="text-xs font-medium text-inkSoft/50 uppercase tracking-wide mb-2">Nieuwe notitie toevoegen</p>
+      <textarea id="cd-summary" rows="2" placeholder="Wat is er gedaan? (bv. resultaat, advies voor volgende keer)" class="w-full border border-ink/15 rounded-lg px-3 py-2 text-sm mb-2"></textarea>
+      <div class="grid grid-cols-2 gap-2 mb-2">
+        <input id="cd-color" placeholder="Kleurcode (bv. Wella 8/3)" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full">
+        <input id="cd-clipper" placeholder="Tondeuse-stand (bv. #2 zijkant)" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full">
+      </div>
+      <select id="cd-stylist" class="border border-ink/15 rounded-lg px-3 py-2 text-sm w-full mb-2"></select>
+      <button id="cd-save-note" class="w-full rounded-full bg-ink text-cream px-4 py-2.5 text-sm">Notitie opslaan</button>
+    </div>`;
+
+  const styEl = document.getElementById('cd-stylist');
+  styEl.innerHTML = stylists.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+
+  renderHistory(data.history);
+
+  document.getElementById('cd-save-allergies').onclick = async () => {
+    const allergies = document.getElementById('cd-allergies').value;
+    await fetch(`${API}/api/clients/${id}`, { method:'PATCH', headers:{'Content-Type':'application/json'}, body: JSON.stringify({allergies}) });
+  };
+  document.getElementById('cd-save-note').onclick = async () => {
+    const summary = document.getElementById('cd-summary').value.trim();
+    const color_code = document.getElementById('cd-color').value.trim();
+    const clipper_size = document.getElementById('cd-clipper').value.trim();
+    const stylist_id = document.getElementById('cd-stylist').value;
+    if (!summary) return;
+    await fetch(`${API}/api/clients/${id}/notes`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ summary, color_code, clipper_size, stylist_id, date: todayStr() })
+    });
+    const refreshed = await fetch(`${API}/api/clients/${id}`).then(r=>r.json());
+    renderHistory(refreshed.history);
+    document.getElementById('cd-summary').value=''; document.getElementById('cd-color').value=''; document.getElementById('cd-clipper').value='';
+  };
+}
+
+function renderHistory(history){
+  const wrap = document.getElementById('cd-history');
+  if (!history.length) { wrap.innerHTML = `<p class="text-xs text-inkSoft/40">Nog geen eerdere behandelingen genoteerd.</p>`; return; }
+  wrap.innerHTML = history.map(h => `
+    <div class="text-xs bg-cream rounded-lg p-2.5">
+      <div class="flex justify-between text-inkSoft/50 mb-1"><span>${h.date}</span><span>${h.stylist_name || ''}</span></div>
+      <p>${h.summary || ''}</p>
+      ${h.color_code ? `<p class="mt-1 text-goldDark">Kleurcode: ${h.color_code}</p>` : ''}
+      ${h.clipper_size ? `<p class="mt-1 text-goldDark">Tondeuse: ${h.clipper_size}</p>` : ''}
+    </div>`).join('');
+}
+
+bootstrap();
+</script>
+</body>
+</html>
