@@ -28,7 +28,6 @@ from flask import Flask, jsonify, request, send_from_directory, g
 import db as dblayer
 
 BASE_DIR = Path(__file__).parent
-STATIC_DIR = BASE_DIR / "static"
 
 app = Flask(__name__, static_folder=None)
 
@@ -154,12 +153,17 @@ def all_stylist_ids(conn):
 
 @app.route("/")
 def root():
-    return send_from_directory(STATIC_DIR, "boeken.html")
+    return send_from_directory(BASE_DIR, "boeken.html")
 
 
-@app.route("/<path:filename>")
-def static_files(filename):
-    return send_from_directory(STATIC_DIR, filename)
+@app.route("/boeken.html")
+def boeken_page():
+    return send_from_directory(BASE_DIR, "boeken.html")
+
+
+@app.route("/balie.html")
+def balie_page():
+    return send_from_directory(BASE_DIR, "balie.html")
 
 
 # ---------------------------------------------------------------------------
